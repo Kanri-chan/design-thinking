@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한동 무전소 프로토타입</title>
+<meta name="claude:search" content="A working kiosk prototype for an anonymous voice worry booth on a university campus. Students record a worry, listen to others' worries, leave voice replies, and enter a PIN to hear replies, with a voice filter on playback. Lavender touchscreen look with large buttons.">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9e6f7;--card:#f6f4fd;--line:#d9d3f3;--ink:#2b2540;--sub:#6e6787;--pur:#6b5bd3;--pur2:#c9c1f1;--soft:#ece8fb}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#2a2733;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:16px}
+button{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible{outline:3px solid var(--pur);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.screen{width:min(1100px,100%);aspect-ratio:16/10;background:var(--bg);border:14px solid #111;border-radius:18px;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:clamp(14px,3vw,34px)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.logo{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.15;font-weight:500;color:#3a3358}
+.logo svg{width:22px;height:22px}
+.tag{font-size:13px;color:var(--sub);text-align:right}
+.view{display:none;flex:1;flex-direction:column;min-height:0}
+.view.on{display:flex}
+h2{margin:6px 0 14px;font-size:clamp(17px,2.2vw,22px);font-weight:500;text-align:center}
+.pill{border:1.5px solid var(--line);background:var(--card);border-radius:999px;padding:12px 26px;min-height:48px;font-weight:500}
+.pill.main{background:var(--pur);border-color:var(--pur);color:#fff}
+.pill.ghost{background:transparent;border-color:var(--pur);color:var(--pur)}
+.pill:disabled{opacity:.45;cursor:default}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:auto;flex-wrap:wrap}
+.note{font-size:13px;color:var(--sub);text-align:center}
+</style>
+</head>
+<body>
+<div class="screen" id="scr">
+  <div class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#6b5bd3" stroke-width="2.4"><path d="M12 22s7-6.4 7-12a7 7 0 0 0-14 0c0 5.6 7 12 7 12z"/><circle cx="12" cy="10" r="2.6" fill="#6b5bd3"/></svg><span>HGU<br>Together</span></div>
+    <div class="tag" id="tag">당신의 이야기가,<br>누군가에게는 힘이 됩니다</div>
+  </div>
+
+  <style>
+  .home{display:grid;grid-template-columns:1fr 1fr .9fr;gap:clamp(10px,2vw,22px);flex:1;align-items:stretch}
+  .big{background:var(--card);border:1.5px solid var(--line);border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;text-align:center;transition:transform .15s}
+  .big:hover{transform:translateY(-2px)}
+  .big svg{width:clamp(40px,6vw,64px);height:clamp(40px,6vw,64px)}
+  .big b{font-size:clamp(18px,2.4vw,26px)}
+  .big span{font-size:13px;color:var(--sub)}
+  .pad{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;align-items:center}
+  .pad p{margin:0;font-size:14px;color:var(--sub)}
+  .dots{display:flex;gap:10px;height:16px}
+  .dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--pur2)}
+  .dots i.f{background:var(--pur);border-color:var(--pur)}
+  .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
+  .keys button{background:#fff;border:1.5px solid var(--line);border-radius:10px;min-height:44px;font-size:18px}
+  .err{color:#b3261e;font-size:13px;min-height:18px;margin:0}
+  .shake{animation:sh .35s}@keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+  .gear{position:absolute;right:14px;bottom:12px;background:none;border:0;font-size:12px;color:var(--sub);text-decoration:underline;min-height:32px}
+  @media(max-width:700px){.home{grid-template-columns:1fr 1fr}.pad{grid-column:1/-1}.screen{aspect-ratio:auto;min-height:92vh}}
+  </style>
+  <section class="view on" id="v-home">
+    <h2>어떤 방식으로 이용하시겠어요?</h2>
+    <div class="home">
+      <button class="big" id="b-speak"><svg viewBox="0 0 24 24" fill="none" stroke="#6b5bd3" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3" fill="#8e80e6" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg><b>고민 말하기</b><span>당신의 고민을<br>들려주세요</span></button>
+      <button class="big" id="b-list"><svg viewBox="0 0 24 24"><path d="M4 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="#8e80e6"/><circle cx="8" cy="10.5" r="1.2" fill="#fff"/><circle cx="11.5" cy="10.5" r="1.2" fill="#fff"/><circle cx="15" cy="10.5" r="1.2" fill="#fff"/></svg><b>답변 남기기</b><span>다른 사람의 고민에<br>답변해 주세요</span></button>
+      <div class="pad" id="pad">
+        <p>PIN 번호를 입력하세요</p>
+        <div class="dots" id="dots"><i></i><i></i><i></i><i></i></div>
+        <div class="keys" id="keys"></div>
+        <p class="err" id="pinErr"></p>
+      </div>
+    </div>
+    <p class="note" style="margin:12px 0 0">혼자 감당하기 어려운 위급한 상황이라면 학생상담센터에 꼭 연락하세요.</p>
+    <button class="gear" id="b-set">설정</button>
+  </section>
+
+  <style>
+  .rec{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+  .orb{width:clamp(110px,16vw,170px);aspect-ratio:1;border-radius:50%;background:#dcd6f8;display:grid;place-items:center;position:relative}
+  .orb svg{width:45%;height:45%}
+  .orb.live::after{content:"";position:absolute;inset:-10px;border-radius:50%;border:3px solid var(--pur2);animation:pu 1.2s infinite}
+  @keyframes pu{from{transform:scale(.95);opacity:1}to{transform:scale(1.18);opacity:0}}
+  .wave{display:flex;gap:4px;align-items:center;height:60px}
+  .wave i{width:4px;background:#b4a9ee;border-radius:2px;height:20%}
+  .wave.live i{animation:wv .9s infinite ease-in-out}
+  @keyframes wv{50%{height:100%}}
+  .stat{font-size:clamp(17px,2.2vw,22px);font-weight:500;text-align:center}
+  .upl{font-size:14px;color:var(--sub);text-align:center}
+  .upl label{color:var(--pur);text-decoration:underline;cursor:pointer}
+  </style>
+  <section class="view" id="v-rec">
+    <div class="rec">
+      <div class="orb" id="orb"></div>
+      <div class="wave" id="wave"></div>
+      <div class="stat" id="stat">몇 초 뒤 녹음이 시작됩니다</div>
+      <div class="upl" id="upl" hidden>이 화면에서는 마이크를 쓸 수 없어요. <label>녹음 파일 선택하기<input type="file" accept="audio/*" capture id="file" hidden></label></div>
+    </div>
+    <div class="row"><button class="pill" id="b-cancel">취소</button><button class="pill main" id="b-done" disabled>녹음 완료</button></div>
+  </section>
+
+  <style>
+  .form{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+  .form input{width:min(560px,100%);font:inherit;font-size:17px;padding:14px 18px;border-radius:14px;border:1.5px solid var(--line);background:#fff}
+  .slip{background:#fff;border:2px dashed var(--pur2);border-radius:14px;padding:18px 34px;text-align:center}
+  .slip small{display:block;color:var(--sub);font-size:13px}
+  .slip strong{display:block;font-size:clamp(40px,7vw,64px);letter-spacing:.15em;color:var(--pur);line-height:1.1}
+  </style>
+  <section class="view" id="v-save">
+    <div class="form">
+      <div class="stat">고민이 녹음됐어요</div>
+      <p class="note" style="margin:0">다른 친구들에게 보일 한 줄 요약을 적어 주세요. 이름이나 알아볼 수 있는 정보는 쓰지 마세요.</p>
+      <input id="title" maxlength="30" placeholder="예: 룸메이트와의 관계가 어려워요">
+      <p class="err" id="tErr"></p>
+    </div>
+    <div class="row"><button class="pill" id="b-discard">녹음 지우기</button><button class="pill main" id="b-save">고민 남기기</button></div>
+  </section>
+
+  <section class="view" id="v-pin">
+    <div class="form">
+      <div class="stat">고민이 전달됐어요</div>
+      <div class="slip"><small>내 PIN · 감도 양호</small><strong id="pinShow">0000</strong><small>이 번호를 첫 화면에 입력하면 답변을 들을 수 있어요</small></div>
+      <p class="note" style="margin:0">PIN은 다시 볼 수 없어요. 사진을 찍거나 적어 두세요.</p>
+    </div>
+    <div class="row" style="justify-content:center"><button class="pill main" data-home>처음으로</button></div>
+  </section>
+
+  <section class="view" id="v-thanks">
+    <div class="form"><div class="stat">답변이 전달됐어요</div><p class="note" style="margin:0">당신의 목소리가 누군가에게 힘이 될 거예요.</p></div>
+    <div class="row" style="justify-content:center"><button class="pill main" data-home>처음으로</button></div>
+  </section>
+
+  <style>
+  .list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+  .item{display:flex;align-items:center;gap:12px;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 14px;min-height:52px;text-align:left;width:100%}
+  .item.sel{border-color:var(--pur);background:#fff}
+  .item .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .n{font-size:13px;color:var(--sub);flex:none}
+  .play{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:#fff;display:grid;place-items:center;flex:none}
+  .play.on{background:var(--pur);border-color:var(--pur);color:#fff}
+  .empty{margin:auto;text-align:center;color:var(--sub)}
+  </style>
+  <section class="view" id="v-list">
+    <h2>다른 친구들의 고민을 들어보세요!</h2>
+    <div class="list" id="list"></div>
+    <div class="row"><button class="pill" data-home>처음으로</button><span class="note">고민을 고르고 들은 뒤 답변해 주세요. 답변이 없는 고민도 있어요!</span><button class="pill ghost" id="b-reply" disabled>답변 남기기</button></div>
+  </section>
+
+  <style>
+  .face{width:clamp(100px,14vw,140px)}
+  .bar{width:min(620px,100%);display:flex;align-items:center;gap:12px;font-size:13px;color:var(--sub)}
+  .track{flex:1;height:6px;border-radius:3px;background:var(--pur2);position:relative}
+  .track b{position:absolute;inset:0 auto 0 0;background:var(--pur);border-radius:3px;width:0}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:auto}
+  .confirm{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:14px 18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+  </style>
+  <section class="view" id="v-listen">
+    <div class="rec">
+      <svg class="face" viewBox="0 0 120 120"><path d="M22 62a38 38 0 0 1 76 0" fill="none" stroke="#6b5bd3" stroke-width="8"/><circle cx="60" cy="66" r="32" fill="#f3efff" stroke="#6b5bd3" stroke-width="3"/><rect x="14" y="56" width="16" height="28" rx="7" fill="#8e80e6"/><rect x="90" y="56" width="16" height="28" rx="7" fill="#8e80e6"/><circle cx="49" cy="64" r="3.5" fill="#2b2540"/><circle cx="71" cy="64" r="3.5" fill="#2b2540"/><path d="M50 76q10 9 20 0" fill="none" stroke="#2b2540" stroke-width="3" stroke-linecap="round"/></svg>
+      <div class="stat" id="lStat">다른 사람의 답변이 재생 중이에요</div>
+      <div class="note" id="lSub"></div>
+      <div class="bar"><div class="track"><b id="prog"></b></div><span id="time">00:00 / 00:00</span></div>
+      <div class="confirm" id="conf" hidden><span>고민과 답변을 모두 지울까요? 되돌릴 수 없어요.</span><button class="pill" id="c-no">아니요</button><button class="pill main" id="c-yes">지우기</button></div>
+    </div>
+    <div class="btns"><button class="pill" id="b-again">다시 듣기</button><button class="pill" id="b-del">고민 삭제</button><button class="pill" id="b-next">다른 답변</button><button class="pill main" data-home>완료</button></div>
+  </section>
+
+  <style>
+  .set{flex:1;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center}
+  .set label{display:flex;gap:10px;align-items:center;font-size:16px}
+  .set input{width:22px;height:22px;accent-color:var(--pur)}
+  </style>
+  <section class="view" id="v-set">
+    <h2>설정 (진행자용)</h2>
+    <div class="set">
+      <label><input type="checkbox" id="vf" checked> 재생할 때 음성 변조 (목소리를 낮게)</label>
+      <div class="note" id="counts"></div>
+      <div class="confirm" id="wipeC" hidden><span>모든 고민과 답변을 지울까요?</span><button class="pill" id="w-no">아니요</button><button class="pill main" id="w-yes">모두 지우기</button></div>
+      <button class="pill" id="b-wipe">모든 기록 지우기</button>
+      <p class="note" style="margin:0">기록은 이 기기의 브라우저에만 저장돼요.</p>
+    </div>
+    <div class="row" style="justify-content:center"><button class="pill main" data-home>처음으로</button></div>
+  </section>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const mic='<svg viewBox="0 0 24 24" fill="none" stroke="#6b5bd3" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3" fill="#6b5bd3" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>';
+const bub='<svg viewBox="0 0 24 24"><path d="M4 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="#6b5bd3"/><circle cx="8" cy="10.5" r="1.2" fill="#fff"/><circle cx="11.5" cy="10.5" r="1.2" fill="#fff"/><circle cx="15" cy="10.5" r="1.2" fill="#fff"/></svg>';
+$('wave').innerHTML=Array.from({length:28},(_,i)=>`<i style="animation-delay:${(i%7)*.12}s"></i>`).join('');
+
+/* storage: IndexedDB with memory fallback */
+let db=null;const mem={worries:[],replies:[]};
+const openDB=()=>new Promise(r=>{try{const q=indexedDB.open('hgu-together',1);q.onupgradeneeded=()=>{const d=q.result;d.createObjectStore('worries',{keyPath:'id'});d.createObjectStore('replies',{keyPath:'id'})};q.onsuccess=()=>{db=q.result;r()};q.onerror=()=>r()}catch(e){r()}});
+const all=s=>new Promise(r=>{if(!db)return r(mem[s].slice());try{const q=db.transaction(s).objectStore(s).getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>r([])}catch(e){r([])}});
+const put=(s,v)=>new Promise(r=>{if(!db){mem[s]=mem[s].filter(x=>x.id!==v.id).concat(v);return r()}try{const t=db.transaction(s,'readwrite');t.objectStore(s).put(v);t.oncomplete=()=>r();t.onerror=()=>r()}catch(e){r()}});
+const del=(s,id)=>new Promise(r=>{if(!db){mem[s]=mem[s].filter(x=>x.id!==id);return r()}try{const t=db.transaction(s,'readwrite');t.objectStore(s).delete(id);t.oncomplete=()=>r();t.onerror=()=>r()}catch(e){r()}});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* views */
+let cur='home';
+function show(v){stopAudio();document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));cur=v;$('tag').style.visibility=v==='home'?'visible':'hidden'}
+document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>{cleanupRec();show('home')});
+
+/* audio playback with voice filter */
+let audio=null,url=null,vf=true;
+try{vf=localStorage.getItem('hgu-vf')!=='0'}catch(e){}
+$('vf').checked=vf;$('vf').onchange=e=>{vf=e.target.checked;try{localStorage.setItem('hgu-vf',vf?'1':'0')}catch(err){}};
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function stopAudio(){if(audio){audio.pause();audio=null}if(url){URL.revokeObjectURL(url);url=null}}
+function play(blob,onEnd,onTick){stopAudio();url=URL.createObjectURL(blob);audio=new Audio(url);
+  if(vf){audio.preservesPitch=false;audio.mozPreservesPitch=false;audio.webkitPreservesPitch=false;audio.playbackRate=.85}
+  audio.ontimeupdate=()=>onTick&&onTick(audio.currentTime/(audio.playbackRate||1),(audio.duration||0)/(audio.playbackRate||1));
+  audio.onended=()=>onEnd&&onEnd();audio.play().catch(()=>{});}
+
+/* PIN pad */
+let pin='';
+$('keys').innerHTML=['1','2','3','4','5','6','7','8','9','←','0','✓'].map(k=>`<button data-k="${k}" aria-label="${k==='←'?'지우기':k==='✓'?'확인':k}">${k}</button>`).join('');
+const drawDots=()=>[...$('dots').children].forEach((d,i)=>d.classList.toggle('f',i<pin.length));
+$('keys').onclick=async e=>{const k=e.target.dataset.k;if(!k)return;$('pinErr').textContent='';
+  if(k==='←')pin=pin.slice(0,-1);else if(k==='✓'){if(pin.length<4){$('pinErr').textContent='4자리를 입력해 주세요';return}await openPin(pin);return}else if(pin.length<4)pin+=k;drawDots()};
+async function openPin(p){const w=(await all('worries')).find(x=>x.pin===p);pin='';drawDots();
+  if(!w){$('pinErr').textContent='이 PIN의 고민을 찾을 수 없어요';$('pad').classList.remove('shake');void $('pad').offsetWidth;$('pad').classList.add('shake');return}
+  startListen(w)}
+
+/* recording */
+let mode='worry',target=null,rec=null,stream=null,chunks=[],blob=null,timer=null,t0=0,cd=null;
+function cleanupRec(){clearInterval(timer);clearTimeout(cd);try{rec&&rec.state!=='inactive'&&rec.stop()}catch(e){}rec=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('orb').classList.remove('live');$('wave').classList.remove('live')}
+function startRec(m){mode=m;blob=null;chunks=[];show('rec');$('orb').innerHTML=m==='worry'?mic:bub;$('b-done').disabled=true;$('upl').hidden=true;
+  $('stat').textContent=m==='worry'?'몇 초 뒤 녹음이 시작됩니다':'당신의 답변을 들려주세요';
+  let n=3;const tick=()=>{if(cur!=='rec')return;if(n>0){$('stat').textContent=`${n}초 뒤 녹음이 시작됩니다`;n--;cd=setTimeout(tick,1000)}else begin()};
+  if(!navigator.mediaDevices||!window.MediaRecorder){noMic();return}
+  navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{stream=s;tick()}).catch(noMic)}
+function noMic(){$('stat').textContent='마이크를 사용할 수 없어요';$('upl').hidden=false}
+function begin(){try{rec=new MediaRecorder(stream)}catch(e){noMic();return}
+  rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  rec.onstop=()=>{blob=new Blob(chunks,{type:rec&&rec.mimeType||'audio/webm'});after()};
+  rec.start();t0=Date.now();$('orb').classList.add('live');$('wave').classList.add('live');$('b-done').disabled=false;
+  const upd=()=>{const s=(Date.now()-t0)/1000;$('stat').textContent='녹음 중 '+fmt(s)+' / 02:00';if(s>=120)finish()};upd();timer=setInterval(upd,500)}
+function finish(){clearInterval(timer);$('b-done').disabled=true;if(rec&&rec.state!=='inactive')rec.stop();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('orb').classList.remove('live');$('wave').classList.remove('live')}
+$('b-done').onclick=finish;
+$('b-cancel').onclick=()=>{blob=null;chunks=[];if(rec)rec.onstop=null;cleanupRec();show(mode==='worry'?'home':'list');if(mode==='reply')renderList()};
+$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;blob=f;after()};
+async function after(){rec=null;if(!blob||!blob.size){$('stat').textContent='녹음이 비어 있어요. 다시 시도해 주세요';return}
+  if(mode==='worry'){$('title').value='';$('tErr').textContent='';show('save');setTimeout(()=>$('title').focus(),50)}
+  else{await put('replies',{id:uid(),worryId:target.id,blob,at:Date.now()});show('thanks')}}
+
+/* save worry */
+$('b-discard').onclick=()=>{blob=null;show('home')};
+$('b-save').onclick=async()=>{const t=$('title').value.trim();if(!t){$('tErr').textContent='한 줄 요약을 적어 주세요';return}
+  const used=new Set((await all('worries')).map(w=>w.pin));let p;do{p=String(Math.floor(1000+Math.random()*9000))}while(used.has(p));
+  await put('worries',{id:uid(),pin:p,title:t,blob,at:Date.now()});blob=null;$('pinShow').textContent=p;show('pin')};
+$('title').onkeydown=e=>{if(e.key==='Enter')$('b-save').click()};
+
+/* list */
+let sel=null,playing=null;
+async function renderList(){const ws=(await all('worries')).sort((a,b)=>b.at-a.at),rs=await all('replies');
+  sel=null;$('b-reply').disabled=true;
+  if(!ws.length){$('list').innerHTML='<p class="empty">아직 남겨진 고민이 없어요.<br>첫 화면의 "고민 말하기"로 첫 고민을 남겨 보세요.</p>';return}
+  $('list').innerHTML='';ws.forEach(w=>{const n=rs.filter(r=>r.worryId===w.id).length;const b=document.createElement('button');b.className='item';
+    b.innerHTML='<span class="play" aria-label="듣기">▶</span><span class="t"></span><span class="n"></span>';b.querySelector('.t').textContent=w.title;b.querySelector('.n').textContent='답변 '+n+'개';
+    b.onclick=()=>{document.querySelectorAll('.item').forEach(x=>{x.classList.remove('sel');x.querySelector('.play').classList.remove('on');x.querySelector('.play').textContent='▶'});
+      if(playing===w.id){stopAudio();playing=null;sel=w;b.classList.add('sel');$('b-reply').disabled=false;return}
+      sel=w;playing=w.id;b.classList.add('sel');const p=b.querySelector('.play');p.classList.add('on');p.textContent='■';$('b-reply').disabled=false;
+      play(w.blob,()=>{p.classList.remove('on');p.textContent='▶';playing=null})};
+    $('list').append(b)})}
+$('b-list').onclick=()=>{show('list');renderList()};
+$('b-speak').onclick=()=>startRec('worry');
+$('b-reply').onclick=()=>{if(!sel)return;target=sel;startRec('reply')};
+
+/* listen to replies */
+let lw=null,lr=[],li=0;
+async function startListen(w){lw=w;lr=(await all('replies')).filter(r=>r.worryId===w.id).sort((a,b)=>a.at-b.at);li=0;$('conf').hidden=true;show('listen');playReply()}
+function playReply(){$('prog').style.width='0';
+  if(!lr.length){$('lStat').textContent='아직 답변이 없어요';$('lSub').textContent='"'+lw.title+'" · 조금 뒤에 다시 와 주세요';$('time').textContent='00:00 / 00:00';$('b-again').disabled=$('b-next').disabled=true;return}
+  $('b-again').disabled=false;$('b-next').disabled=lr.length<2;
+  $('lStat').textContent='다른 사람의 답변이 재생 중이에요';$('lSub').textContent='"'+lw.title+'" · 답변 '+(li+1)+' / '+lr.length;
+  play(lr[li].blob,()=>{$('lStat').textContent='답변을 다 들었어요'},(c,d)=>{$('prog').style.width=(d?Math.min(100,c/d*100):0)+'%';$('time').textContent=fmt(c)+' / '+fmt(d)})}
+$('b-again').onclick=playReply;
+$('b-next').onclick=()=>{li=(li+1)%lr.length;playReply()};
+$('b-del').onclick=()=>{$('conf').hidden=false};$('c-no').onclick=()=>{$('conf').hidden=true};
+$('c-yes').onclick=async()=>{stopAudio();for(const r of lr)await del('replies',r.id);await del('worries',lw.id);show('home')};
+
+/* settings */
+$('b-set').onclick=async()=>{$('counts').textContent='고민 '+(await all('worries')).length+'개 · 답변 '+(await all('replies')).length+'개'+(db?'':' (이 브라우저는 저장이 안 돼서 새로고침하면 사라져요)');$('wipeC').hidden=true;show('set')};
+$('b-wipe').onclick=()=>{$('wipeC').hidden=false};$('w-no').onclick=()=>{$('wipeC').hidden=true};
+$('w-yes').onclick=async()=>{for(const s of ['worries','replies'])for(const x of await all(s))await del(s,x.id);$('b-set').click()};
+
+/* return home after 2 minutes idle (not while recording) */
+let idle=Date.now();['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>idle=Date.now()));
+setInterval(()=>{if(cur!=='home'&&cur!=='pin'&&!(rec&&rec.state==='recording')&&!(audio&&!audio.paused)&&Date.now()-idle>120000){cleanupRec();show('home')}},5000);
+
+openDB();
+}
+</script>
+</body>
+</html>
