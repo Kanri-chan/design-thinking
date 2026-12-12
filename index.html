@@ -107,6 +107,7 @@ h2{margin:6px 0 14px;font-size:clamp(17px,2.2vw,22px);font-weight:500;text-align
       <div class="stat">고민이 녹음됐어요</div>
       <p class="note" style="margin:0">다른 친구들에게 보일 한 줄 요약을 적어 주세요. 이름이나 알아볼 수 있는 정보는 쓰지 마세요.</p>
       <input id="title" maxlength="30" placeholder="예: 룸메이트와의 관계가 어려워요">
+      <button class="pill ghost" id="b-prev">변조된 내 목소리 들어보기</button>
       <p class="err" id="tErr"></p>
     </div>
     <div class="row"><button class="pill" id="b-discard">녹음 지우기</button><button class="pill main" id="b-save">고민 남기기</button></div>
@@ -169,8 +170,14 @@ h2{margin:6px 0 14px;font-size:clamp(17px,2.2vw,22px);font-weight:500;text-align
   <section class="view" id="v-set">
     <h2>설정 (진행자용)</h2>
     <div class="set">
-      <label><input type="checkbox" id="vf" checked> 재생할 때 음성 변조 (목소리를 낮게)</label>
+      <p class="note" style="margin:0">모든 목소리는 저장되기 전에 로봇 목소리로 바뀌며, 원래 목소리는 저장되지 않아요.</p>
       <div class="note" id="counts"></div>
+      <div class="note" id="pins"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+        <button class="pill" id="b-export">기록 내보내기 (demo.json)</button>
+        <label class="pill" style="display:inline-flex;align-items:center;cursor:pointer">기록 불러오기<input type="file" accept=".json,application/json" id="imp" hidden></label>
+      </div>
+      <p class="err" id="ioMsg" style="color:var(--sub)"></p>
       <div class="confirm" id="wipeC" hidden><span>모든 고민과 답변을 지울까요?</span><button class="pill" id="w-no">아니요</button><button class="pill main" id="w-yes">모두 지우기</button></div>
       <button class="pill" id="b-wipe">모든 기록 지우기</button>
       <p class="note" style="margin:0">기록은 이 기기의 브라우저에만 저장돼요.</p>
@@ -199,15 +206,34 @@ let cur='home';
 function show(v){stopAudio();document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));cur=v;$('tag').style.visibility=v==='home'?'visible':'hidden'}
 document.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>{cleanupRec();show('home')});
 
-/* audio playback with voice filter */
-let audio=null,url=null,vf=true;
-try{vf=localStorage.getItem('hgu-vf')!=='0'}catch(e){}
-$('vf').checked=vf;$('vf').onchange=e=>{vf=e.target.checked;try{localStorage.setItem('hgu-vf',vf?'1':'0')}catch(err){}};
+/* robot voice: applied before saving, so the original voice is never stored */
+async function robot(src){
+  const AC=window.AudioContext||window.webkitAudioContext;const ac=new AC();
+  const buf=await ac.decodeAudioData(await src.arrayBuffer());try{ac.close()}catch(e){}
+  const sr=16000,off=new OfflineAudioContext(1,Math.ceil(buf.duration*sr)+sr/4,sr);
+  const s=off.createBufferSource();s.buffer=buf;
+  const hp=off.createBiquadFilter();hp.type='highpass';hp.frequency.value=280;
+  const lp=off.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;
+  const ring=off.createGain();ring.gain.value=0;
+  const osc=off.createOscillator();osc.frequency.value=48;osc.connect(ring.gain);
+  const boost=off.createGain();boost.gain.value=1.8;
+  const comp=off.createDynamicsCompressor();
+  s.connect(hp);hp.connect(lp);lp.connect(ring);ring.connect(boost);boost.connect(comp);comp.connect(off.destination);
+  s.start();osc.start();
+  return wav(await off.startRendering());
+}
+function wav(b){const d=b.getChannelData(0),n=d.length,v=new DataView(new ArrayBuffer(44+n*2));
+  const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,d[i]));v.setInt16(44+i*2,x<0?x*32768:x*32767,true)}
+  return new Blob([v],{type:'audio/wav'})}
+
+let audio=null,url=null;
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 function stopAudio(){if(audio){audio.pause();audio=null}if(url){URL.revokeObjectURL(url);url=null}}
 function play(blob,onEnd,onTick){stopAudio();url=URL.createObjectURL(blob);audio=new Audio(url);
-  if(vf){audio.preservesPitch=false;audio.mozPreservesPitch=false;audio.webkitPreservesPitch=false;audio.playbackRate=.85}
-  audio.ontimeupdate=()=>onTick&&onTick(audio.currentTime/(audio.playbackRate||1),(audio.duration||0)/(audio.playbackRate||1));
+  audio.ontimeupdate=()=>onTick&&onTick(audio.currentTime,audio.duration||0);
   audio.onended=()=>onEnd&&onEnd();audio.play().catch(()=>{});}
 
 /* PIN pad */
@@ -239,11 +265,14 @@ $('b-done').onclick=finish;
 $('b-cancel').onclick=()=>{blob=null;chunks=[];if(rec)rec.onstop=null;cleanupRec();show(mode==='worry'?'home':'list');if(mode==='reply')renderList()};
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;blob=f;after()};
 async function after(){rec=null;if(!blob||!blob.size){$('stat').textContent='녹음이 비어 있어요. 다시 시도해 주세요';return}
+  $('stat').textContent='목소리를 로봇 목소리로 바꾸는 중…';
+  try{blob=await robot(blob)}catch(e){blob=null;$('stat').textContent='목소리 변조에 실패했어요. 취소 후 다시 녹음해 주세요';return}
   if(mode==='worry'){$('title').value='';$('tErr').textContent='';show('save');setTimeout(()=>$('title').focus(),50)}
   else{await put('replies',{id:uid(),worryId:target.id,blob,at:Date.now()});show('thanks')}}
 
 /* save worry */
 $('b-discard').onclick=()=>{blob=null;show('home')};
+$('b-prev').onclick=()=>{if(blob)play(blob)};
 $('b-save').onclick=async()=>{const t=$('title').value.trim();if(!t){$('tErr').textContent='한 줄 요약을 적어 주세요';return}
   const used=new Set((await all('worries')).map(w=>w.pin));let p;do{p=String(Math.floor(1000+Math.random()*9000))}while(used.has(p));
   await put('worries',{id:uid(),pin:p,title:t,blob,at:Date.now()});blob=null;$('pinShow').textContent=p;show('pin')};
@@ -279,7 +308,24 @@ $('b-del').onclick=()=>{$('conf').hidden=false};$('c-no').onclick=()=>{$('conf')
 $('c-yes').onclick=async()=>{stopAudio();for(const r of lr)await del('replies',r.id);await del('worries',lw.id);show('home')};
 
 /* settings */
-$('b-set').onclick=async()=>{$('counts').textContent='고민 '+(await all('worries')).length+'개 · 답변 '+(await all('replies')).length+'개'+(db?'':' (이 브라우저는 저장이 안 돼서 새로고침하면 사라져요)');$('wipeC').hidden=true;show('set')};
+$('b-set').onclick=async()=>{const ws=await all('worries');$('counts').textContent='고민 '+ws.length+'개 · 답변 '+(await all('replies')).length+'개'+(db?'':' (이 브라우저는 저장이 안 돼서 새로고침하면 사라져요)');
+  $('pins').textContent=ws.length?'진행자용 PIN 목록: '+ws.map(w=>w.pin+' '+w.title).join(' · '):'';$('ioMsg').textContent='';$('wipeC').hidden=true;show('set')};
+
+/* export / import, and auto-load demo.json on a first visit */
+const toURL=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+const toBlob=async u=>(await fetch(u)).blob();
+$('b-export').onclick=async()=>{const pack={version:1,worries:[],replies:[]};
+  for(const w of await all('worries'))pack.worries.push({id:w.id,pin:w.pin,title:w.title,at:w.at,audio:await toURL(w.blob)});
+  for(const r of await all('replies'))pack.replies.push({id:r.id,worryId:r.worryId,at:r.at,audio:await toURL(r.blob)});
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(pack)],{type:'application/json'}));a.download='demo.json';document.body.append(a);a.click();a.remove();
+  $('ioMsg').textContent='demo.json을 저장했어요. GitHub 저장소에 index.html과 같은 곳에 올리세요.'};
+async function load(pack){let n=0;const have=new Set((await all('worries')).map(w=>w.id)),haveR=new Set((await all('replies')).map(r=>r.id));
+  for(const w of pack.worries||[])if(!have.has(w.id)){await put('worries',{id:w.id,pin:w.pin,title:w.title,at:w.at,blob:await toBlob(w.audio)});n++}
+  for(const r of pack.replies||[])if(!haveR.has(r.id)){await put('replies',{id:r.id,worryId:r.worryId,at:r.at,blob:await toBlob(r.audio)});n++}
+  return n}
+$('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const n=await load(JSON.parse(await f.text()));$('ioMsg').textContent=n+'개의 기록을 불러왔어요';$('b-set').click()}catch(err){$('ioMsg').textContent='파일을 읽을 수 없어요'}};
+async function demo(){try{if((await all('worries')).length)return;const r=await fetch('demo.json',{cache:'no-store'});if(r.ok)await load(await r.json())}catch(e){}}
 $('b-wipe').onclick=()=>{$('wipeC').hidden=false};$('w-no').onclick=()=>{$('wipeC').hidden=true};
 $('w-yes').onclick=async()=>{for(const s of ['worries','replies'])for(const x of await all(s))await del(s,x.id);$('b-set').click()};
 
@@ -287,7 +333,7 @@ $('w-yes').onclick=async()=>{for(const s of ['worries','replies'])for(const x of
 let idle=Date.now();['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>idle=Date.now()));
 setInterval(()=>{if(cur!=='home'&&cur!=='pin'&&!(rec&&rec.state==='recording')&&!(audio&&!audio.paused)&&Date.now()-idle>120000){cleanupRec();show('home')}},5000);
 
-openDB();
+openDB().then(demo);
 }
 </script>
 </body>
